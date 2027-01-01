@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/utils.dart';
 import '../../providers/providers.dart';
 import '../../services/notification_service.dart';
+import '../../widgets/agent_inbox_card.dart';
 import '../../widgets/app_drawer.dart';
 import '../../widgets/user_avatar.dart';
 import '../../core/layout/responsive.dart';
@@ -420,6 +421,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+
+              // Connect Muse (Drive Agent Inbox)
+              const AgentInboxCard(),
+              const SizedBox(height: 16),
 
               // Notifications & Reminders (Android/iOS only, hidden on web)
               if (!kIsWeb)

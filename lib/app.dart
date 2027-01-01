@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:home_widget/home_widget.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/providers.dart';
+import 'services/agent_inbox_service.dart';
 import 'services/cloud_sync_service.dart';
 import 'widgets/cloud_sync_indicator.dart';
 import 'widgets/add_transaction_sheet.dart';
@@ -28,6 +31,17 @@ class _SmartWalletAppState extends ConsumerState<SmartWalletApp> {
         if (mounted) refreshAllData(ref);
       };
     _handleWidgetLaunch();
+    // Import any signed agent records waiting in the Drive inbox.
+    // Non-blocking and silent: no prompt, no-op when not connected.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        AgentInboxService.syncInBackground().then((result) {
+          if (result != null && result.applied > 0 && mounted) {
+            refreshAllData(ref);
+          }
+        }),
+      );
+    });
   }
 
   void _handleWidgetLaunch() {

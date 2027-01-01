@@ -177,6 +177,11 @@ class GoogleDriveBackupService {
   ///
   /// [interactive] = false never shows any UI (used by background auto-sync):
   /// it returns null / throws [DriveAuthRequiredException] instead.
+  /// Shared authenticated Drive client (web GIS token aware), used by the
+  /// Agent Inbox sync so it follows the same auth rules as cloud backup.
+  static Future<drive.DriveApi?> getDriveApi({bool interactive = true}) =>
+      _getDriveApi(interactive: interactive);
+
   static Future<drive.DriveApi?> _getDriveApi({bool forceFresh = false, bool interactive = true}) async {
     if (kIsWeb) {
       if (!hasWebDriveToken) {
