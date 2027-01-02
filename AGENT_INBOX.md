@@ -1,4 +1,4 @@
-# Drive Agent Inbox — Protocol
+# Drive Agent Inbox — Protocol v2
 
 Smart Wallet has no backend server (static GitHub Pages + local Hive storage),
 so a trusted agent (Muse) adds records through a **Google Drive inbox file**
@@ -8,39 +8,44 @@ instead of an HTTP API.
 
 1. In the app: **Settings → Connect Muse (Agent Inbox) → Generate API key &
    connect** (Google account must be connected first).
-2. The app generates an API key (`swk_…`, shown **once**) and creates two files
+2. The app generates a pairing key (`swk_…`, shown **once**) and creates two files
    in the user's Google Drive using the `drive.file` scope:
    - `smartwallet_agent_inbox.json` — the record queue.
    - `smartwallet_agent_snapshot.json` — latest database snapshot
      (accounts, categories, transactions, planned payments, debts, templates),
      refreshed on every sync. Read this first to get valid `accountId` /
      `categoryId` values and current balances.
-3. The user gives the API key to the agent (store it in a secure vault, never
-   in chat history or a repo).
+3. **Authorization (v2):** write access to the inbox file in the owner's
+   Google Drive is the authorization boundary. Only the owner's account —
+   and an agent the owner has connected to that Drive — can write it, so
+   records do **not** need a signature. The pairing key identifies the
+   pairing (`keyHash` in the inbox); it is not a signing secret and the
+   agent never needs the raw key.
 4. To add records, the agent downloads `smartwallet_agent_inbox.json` from the
-   user's Drive, appends signed records to `records`, and uploads it back.
+   user's Drive, appends unsigned records to `records`, and uploads it back.
    **Preserve** `version`, `ownerEmail`, `keyHash`, `createdAt`, and
    `processedIds` exactly as found.
 5. The app syncs on launch (silently, if connected) and on **Sync now**:
-   it verifies each record's signature, applies valid new records, removes
+   it applies valid new records (a signature, if present, must verify),
+   removes
    applied/duplicate records from `records`, adds their ids to
    `processedIds`, keeps failed records in `records` for retry, uploads the
    updated inbox, and uploads a fresh snapshot.
 
-Before writing, the agent should check `keyHash` in the inbox equals
-`sha256(apiKey)` (hex). If it differs, the key was regenerated/revoked —
-stop and ask the user for the current key.
+`keyHash` identifies the current pairing. If it changes, the user
+regenerated/revoked the pairing — unsigned records still apply as long as
+the app is connected; signed records must use the current key.
 
 ## Inbox file format
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "ownerEmail": "user@example.com",
-  "keyHash": "<sha256 hex of the API key>",
+  "keyHash": "<sha256 hex of the pairing key>",
   "createdAt": "2027-01-01T16:10:00.000Z",
   "updatedAt": "2027-01-01T16:10:00.000Z",
-  "records": [ /* signed records, see below */ ],
+  "records": [ /* records, see below */ ],
   "processedIds": ["<ids already applied; never reuse>"]
 }
 ```
@@ -52,16 +57,19 @@ stop and ask the user for the current key.
   "id": "unique-id-per-record (uuid recommended)",
   "type": "debt_credit | transaction | planned_payment",
   "createdAt": "ISO-8601 timestamp",
-  "payload": { },
-  "signature": "<HMAC-SHA256 hex>"
+  "payload": { }
 }
 ```
 
-### Signing
+### Signature (optional)
+
+Unsigned is the normal v2 format above. A record MAY carry
+`"signature": "<HMAC-SHA256 hex>"`; if present it must verify against the
+pairing key or the record is rejected and stays pending.
 
 ```
 signature = HMAC_SHA256_HEX(
-  key     = raw API key (UTF-8),
+  key     = raw pairing key (UTF-8),
   message = id + "|" + type + "|" + createdAt + "|" + canonicalJson(payload)
 )
 ```
@@ -186,24 +194,27 @@ Transactions always move account balances, exactly like manual entry.
 - **Idempotent:** a record whose `id` is already in `processedIds` (or
   duplicated in the inbox) is skipped, never applied twice. Always use a
   fresh unique id per record.
-- **Bad records don't block good ones:** malformed, unsigned/badly-signed, or
+- **Bad records don't block good ones:** malformed, badly-signed, or
   unapplicable records (e.g. unknown `accountId`, or no account exists yet
   for a debt/planned record without one) stay in `records` as pending and
   are retried on the next sync. Fix or remove them via Drive if they can
   never apply. The Settings card shows pending count and last result
   (`X applied, Y skipped, Z failed`).
 - **Regenerate key:** old signatures stop verifying; pending records signed
-  with the old key will fail until re-signed with the new key.
+  with the old key will fail until re-signed or made unsigned. Unsigned
+  records are unaffected.
 - **Revoke:** clears the key on the device and stops sync. The Drive files
   remain (they are the user's files) but nothing is imported.
 
 ## Security notes / threat model
 
-- Primary boundary is the user's Google account: anyone who can write to
-  their Drive can write to the inbox file. The API key is the second check —
-  without it, records cannot be validly signed and are rejected.
-- The raw key is stored in the app's local Hive settings box (needed to
-  verify HMACs). Only `sha256(key)` is stored in the Drive inbox file.
+- The boundary is the user's Google account: anyone who can write to
+  their Drive can write to the inbox file, and such records will be
+  imported. Keep the Google account secure; do not share the inbox file
+  with editors you do not trust to add wallet records.
+- The pairing key is an identifier, not a signing secret. The raw key is
+  stored in the app's local Hive settings box (to verify optional
+  signatures); only `sha256(key)` is stored in the Drive inbox file.
 - The snapshot file contains the user's full wallet data in plain JSON in
   their own Drive. Treat it as sensitive; do not copy it elsewhere.
 - This is a personal, single-user mechanism — not a multi-tenant API. For a
