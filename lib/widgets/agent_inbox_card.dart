@@ -79,7 +79,7 @@ class _AgentInboxCardState extends ConsumerState<AgentInboxCard> {
 
   Future<void> _syncNow() async {
     await _run(() async {
-      final result = await AgentInboxService.syncNow();
+      final result = await AgentInboxService.syncNowAndUploadBackup();
       refreshAllData(ref);
       _snack('Agent Inbox sync: ${result.summary}');
     });

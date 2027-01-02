@@ -11,6 +11,7 @@ import 'agent_inbox_protocol.dart';
 import 'auth_service.dart';
 import 'backup_service.dart';
 import 'hive_service.dart';
+import 'sync_coordinator.dart';
 import 'sync_guard.dart';
 
 export 'agent_inbox_protocol.dart';
@@ -192,11 +193,35 @@ class AgentInboxService {
   static Future<AgentInboxSyncResult?> syncInBackground() async {
     if (!isConnected) return null;
     try {
-      return await syncNow(interactive: false);
+      // Deterministic order via SyncCoordinator: cloud reconcile/pull
+      // first, then this import, then cloud backup upload if records
+      // were applied (hooks wired by the web build; no-op on main).
+      AgentInboxSyncResult? result;
+      await SyncCoordinator.launchSync(
+        agentImport: () async {
+          result = await syncNow(interactive: false);
+          return result!.applied;
+        },
+      );
+      return result;
     } catch (e) {
       debugPrint('[AgentInbox] Background sync skipped: $e');
       return null;
     }
+  }
+
+  /// Manual "Sync now": import, then upload the cloud backup if records
+  /// were applied, so auto-sync can never pull the pre-import backup
+  /// over them. UI should call this, not [syncNow] directly.
+  static Future<AgentInboxSyncResult> syncNowAndUploadBackup() async {
+    AgentInboxSyncResult? result;
+    await SyncCoordinator.agentSync(
+      agentImport: () async {
+        result = await syncNow();
+        return result!.applied;
+      },
+    );
+    return result!;
   }
 
   static Future<AgentInboxSyncResult> syncNow({
@@ -272,9 +297,16 @@ class AgentInboxService {
         // reconcile (started in parallel on launch) can see "remote
         // changed, local unchanged" and auto-pull the old Drive backup
         // over these just-imported records. See sync_guard.dart.
+        final appliedAt = DateTime.now();
         await box.put(
           SyncGuard.cloudSyncLocalModifiedKey,
-          DateTime.now().toIso8601String(),
+          appliedAt.toIso8601String(),
+        );
+        // A cloud backup modified at/before this stamp predates the
+        // import and must never be restored over it (SyncGuard).
+        await box.put(
+          SyncGuard.lastAgentImportKey,
+          appliedAt.toIso8601String(),
         );
       }
 

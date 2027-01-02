@@ -25,7 +25,13 @@ instead of an HTTP API.
    user's Drive, appends unsigned records to `records`, and uploads it back.
    **Preserve** `version`, `ownerEmail`, `keyHash`, `createdAt`, and
    `processedIds` exactly as found.
-5. The app syncs on launch (silently, if connected) and on **Sync now**:
+5. The app auto-syncs on launch and whenever it regains focus/resumes
+   (silently, if connected), and on **Sync now**. Order is deterministic
+   (`SyncCoordinator`): cloud-backup reconcile/pull first, then inbox
+   import, then — if records were applied — an immediate cloud backup
+   upload, so the pre-import backup can never be pulled back over the
+   imported data. A backup modified at/before the last agent import is
+   never restored (`SyncGuard`). The app syncs:
    it applies valid new records (a signature, if present, must verify),
    removes
    applied/duplicate records from `records`, adds their ids to
