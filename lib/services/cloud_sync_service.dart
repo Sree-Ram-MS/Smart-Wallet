@@ -7,6 +7,7 @@ import '../core/platform/platform_helpers.dart';
 import 'backup_service.dart';
 import 'google_drive_backup_service.dart';
 import 'hive_service.dart';
+import 'sync_guard.dart';
 
 /// What the small sync indicator shows.
 enum CloudSyncStatus {
@@ -58,7 +59,7 @@ class CloudSyncService {
   static final CloudSyncService instance = CloudSyncService._();
 
   static const Duration debounce = Duration(seconds: 5);
-  static const String _localModifiedKey = 'cloud_sync_local_modified';
+  static const String _localModifiedKey = SyncGuard.cloudSyncLocalModifiedKey;
   static const String _passwordKey = 'cloud_sync_password';
   static const String _autoSyncKey = 'cloud_auto_sync';
 
@@ -110,12 +111,10 @@ class CloudSyncService {
     return raw is String ? DateTime.tryParse(raw) : null;
   }
 
-  bool get _hasUnsyncedLocalChanges {
-    final local = _localModified;
-    if (local == null) return false;
-    final last = GoogleDriveBackupService.lastCloudSyncTime;
-    return last == null || local.isAfter(last);
-  }
+  bool get _hasUnsyncedLocalChanges => SyncGuard.hasUnsyncedLocalChanges(
+        localModified: _localModified,
+        lastCloudSync: GoogleDriveBackupService.lastCloudSyncTime,
+      );
 
   bool get _localHasUserData =>
       HiveService.transactionsBox.isNotEmpty ||
@@ -344,8 +343,27 @@ class CloudSyncService {
     _set(CloudSyncStatus.synced);
   }
 
+  /// True when local data changed while a pull was downloading, so the
+  /// restore must be aborted rather than overwrite those changes (e.g.
+  /// Agent Inbox records imported in parallel on launch). Surfaces a
+  /// conflict and re-runs reconcile, which will prompt / upload local.
+  bool _abortPullIfLocalChanged(bool localChangedAtStart) {
+    if (!SyncGuard.shouldAbortPull(
+      localChangedAtStart: localChangedAtStart,
+      localChangedNow: _hasUnsyncedLocalChanges,
+    )) {
+      return false;
+    }
+    _set(CloudSyncStatus.conflict,
+        message: 'This device changed while syncing. Keep this device to upload those changes.');
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(debounce, () => syncNow());
+    return true;
+  }
+
   /// Download the Drive backup and replace local data with it.
   Future<void> _pull() async {
+    final localChangedAtStart = _hasUnsyncedLocalChanges;
     final result = await GoogleDriveBackupService.downloadBackupBytes(interactive: false);
     if (result == null) {
       _set(CloudSyncStatus.synced);
@@ -374,10 +392,12 @@ class CloudSyncService {
         _set(CloudSyncStatus.needsPassword, message: 'Incorrect backup password.');
         return;
       }
+      if (_abortPullIfLocalChanged(localChangedAtStart)) return;
       await _apply(preview, result.info.modifiedTime);
       await setSyncPassword(password);
     } else {
       final preview = await BackupService.loadBackupPreview(result.bytes);
+      if (_abortPullIfLocalChanged(localChangedAtStart)) return;
       await _apply(preview, result.info.modifiedTime);
     }
   }

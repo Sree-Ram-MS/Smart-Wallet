@@ -165,39 +165,39 @@ class HiveService {
   static Future<void> addTransaction(Transaction txn) async {
     txn.id = _uuid.v4();
     await transactionsBox.add(txn);
-    _applyTransactionToBalances(txn, reverse: false);
+    await _applyTransactionToBalances(txn, reverse: false);
   }
 
   static Future<void> deleteTransaction(Transaction txn) async {
-    _applyTransactionToBalances(txn, reverse: true);
+    await _applyTransactionToBalances(txn, reverse: true);
     await txn.delete();
   }
 
   static Future<void> updateTransaction(Transaction old, Transaction updated) async {
-    _applyTransactionToBalances(old, reverse: true);
+    await _applyTransactionToBalances(old, reverse: true);
     updated.id = old.id;
     await old.delete();
     await transactionsBox.add(updated);
-    _applyTransactionToBalances(updated, reverse: false);
+    await _applyTransactionToBalances(updated, reverse: false);
   }
 
-  static void _applyTransactionToBalances(Transaction txn, {required bool reverse}) {
+  static Future<void> _applyTransactionToBalances(Transaction txn, {required bool reverse}) async {
     final factor = reverse ? -1 : 1;
     final fromAcc = _findAccount(txn.accountId);
     if (fromAcc != null) {
       if (txn.type == 'income') {
         fromAcc.balance += txn.amount * factor;
-        fromAcc.save();
+        await fromAcc.save();
       } else if (txn.type == 'expense') {
         fromAcc.balance -= txn.amount * factor;
-        fromAcc.save();
+        await fromAcc.save();
       } else if (txn.type == 'transfer') {
         fromAcc.balance -= txn.amount * factor;
-        fromAcc.save();
+        await fromAcc.save();
         final toAcc = _findAccount(txn.toAccountId ?? '');
         if (toAcc != null) {
           toAcc.balance += txn.amount * factor;
-          toAcc.save();
+          await toAcc.save();
         }
       }
     }
@@ -209,7 +209,7 @@ class HiveService {
           final recAcc = _findAccount(split.paidAccountId!);
           if (recAcc != null) {
             recAcc.balance += split.amount * factor;
-            recAcc.save();
+            await recAcc.save();
           }
         }
       }
