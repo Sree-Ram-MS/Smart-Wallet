@@ -31,8 +31,21 @@ void main() {
         SyncGuard.shouldAbortPull(
           localChangedAtStart: true,
           localChangedNow: true,
+          userApprovedOverwrite: true,
         ),
         isFalse,
+      );
+    });
+
+    test('aborts when local was already dirty at pull start (no approval)',
+        () {
+      // Second lost import: PR #3 only aborted on a clean->dirty flip.
+      expect(
+        SyncGuard.shouldAbortPull(
+          localChangedAtStart: true,
+          localChangedNow: true,
+        ),
+        isTrue,
       );
     });
   });

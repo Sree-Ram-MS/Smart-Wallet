@@ -16,22 +16,41 @@ class SmartWalletApp extends ConsumerStatefulWidget {
   ConsumerState<SmartWalletApp> createState() => _SmartWalletAppState();
 }
 
-class _SmartWalletAppState extends ConsumerState<SmartWalletApp> {
+class _SmartWalletAppState extends ConsumerState<SmartWalletApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
     _handleWidgetLaunch();
-    // Import any signed agent records waiting in the Drive inbox.
-    // Non-blocking and silent: no prompt, no-op when not connected.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(
-        AgentInboxService.syncInBackground().then((result) {
-          if (result != null && result.applied > 0 && mounted) {
-            refreshAllData(ref);
-          }
-        }),
-      );
-    });
+    WidgetsBinding.instance.addObserver(this);
+    // Auto-sync agent records on launch. SyncCoordinator enforces the
+    // order: cloud reconcile/pull first, then inbox import, then cloud
+    // backup upload if records were applied. Non-blocking and silent:
+    // no prompt, no-op when not connected.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _agentAutoSync());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // New agent records may have arrived while the app was away:
+    // re-check the inbox whenever it regains focus / resumes.
+    if (state == AppLifecycleState.resumed) _agentAutoSync();
+  }
+
+  void _agentAutoSync() {
+    unawaited(
+      AgentInboxService.syncInBackground().then((result) {
+        if (result != null && result.applied > 0 && mounted) {
+          refreshAllData(ref);
+        }
+      }),
+    );
   }
 
   void _handleWidgetLaunch() {
