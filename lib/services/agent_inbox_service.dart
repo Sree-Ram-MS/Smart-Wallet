@@ -11,6 +11,7 @@ import 'agent_inbox_protocol.dart';
 import 'auth_service.dart';
 import 'backup_service.dart';
 import 'hive_service.dart';
+import 'sync_guard.dart';
 
 export 'agent_inbox_protocol.dart';
 
@@ -263,6 +264,18 @@ class AgentInboxService {
           failures.add('Record ${record.id}: $e');
           remaining.add(raw);
         }
+      }
+
+      if (applied > 0) {
+        // Mark local data dirty for cloud sync BEFORE any further
+        // network awaits. Without this stamp, cloud sync's initial
+        // reconcile (started in parallel on launch) can see "remote
+        // changed, local unchanged" and auto-pull the old Drive backup
+        // over these just-imported records. See sync_guard.dart.
+        await box.put(
+          SyncGuard.cloudSyncLocalModifiedKey,
+          DateTime.now().toIso8601String(),
+        );
       }
 
       final updatedInbox = <String, dynamic>{
