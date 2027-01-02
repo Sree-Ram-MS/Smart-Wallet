@@ -5,10 +5,15 @@ import 'package:crypto/crypto.dart';
 /// Pure protocol helpers for the Drive Agent Inbox.
 ///
 /// This file intentionally has no Flutter, Hive, or Google Drive imports so
-/// the signing, canonicalisation, parsing, and idempotency rules can be unit
-/// tested in isolation. See AGENT_INBOX.md for the full protocol.
+/// the canonicalisation, parsing, and idempotency rules can be unit tested
+/// in isolation. See AGENT_INBOX.md for the full protocol (v2).
+///
+/// Protocol v2 authorization: write access to the inbox file in the
+/// owner's Google Drive is the authorization boundary. A record signature
+/// is OPTIONAL — unsigned records are accepted, and a signature, when
+/// present, must verify against the pairing key or the record is rejected.
 class AgentInboxProtocol {
-  static const int version = 1;
+  static const int version = 2;
   static const String inboxFileName = 'smartwallet_agent_inbox.json';
   static const String snapshotFileName = 'smartwallet_agent_snapshot.json';
 
@@ -92,7 +97,11 @@ class AgentInboxProtocol {
     return digest.toString();
   }
 
+  /// v2: unsigned records are accepted (Drive write access is the
+  /// authorization). A present signature must verify.
   static bool verifyRecord(String apiKey, AgentRecord record) {
+    final signature = record.signature;
+    if (signature == null) return true;
     final expected = signRecord(
       apiKey: apiKey,
       id: record.id,
@@ -100,12 +109,12 @@ class AgentInboxProtocol {
       createdAt: record.createdAt,
       payload: record.payload,
     );
-    return constantTimeEquals(expected, record.signature.toLowerCase());
+    return constantTimeEquals(expected, signature.toLowerCase());
   }
 
-  /// SHA-256 hex of the raw API key, stored in the inbox file so the agent
-  /// can confirm it is paired with the current key without the inbox ever
-  /// containing the key itself.
+  /// SHA-256 hex of the pairing key, stored in the inbox file to identify
+  /// the current pairing without the inbox ever containing the key itself.
+  /// In v2 the key is a pairing identifier, not a signing secret.
   static String keyHash(String apiKey) {
     return sha256.convert(utf8.encode(apiKey)).toString();
   }
@@ -136,20 +145,20 @@ class AgentInboxProtocol {
   }
 }
 
-/// A single signed record from the agent inbox.
+/// A single record from the agent inbox (signature optional in v2).
 class AgentRecord {
   final String id;
   final String type;
   final String createdAt;
   final Map<String, dynamic> payload;
-  final String signature;
+  final String? signature;
 
   const AgentRecord({
     required this.id,
     required this.type,
     required this.createdAt,
     required this.payload,
-    required this.signature,
+    this.signature,
   });
 
   /// Parses and validates one raw inbox entry.
@@ -177,9 +186,17 @@ class AgentRecord {
       throw const FormatException('payload is missing or not an object');
     }
     final payload = rawPayload.map((k, v) => MapEntry(k.toString(), v));
-    final signature = _requiredString(map, 'signature');
-    if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(signature)) {
-      throw const FormatException('signature is not a SHA-256 hex digest');
+    // v2: signature is optional. Absent/null/empty means unsigned (accepted
+    // on Drive write-access authorization); present must be well-formed.
+    final rawSignature = map['signature'];
+    String? signature;
+    if (rawSignature != null &&
+        !(rawSignature is String && rawSignature.trim().isEmpty)) {
+      if (rawSignature is! String ||
+          !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(rawSignature)) {
+        throw const FormatException('signature is not a SHA-256 hex digest');
+      }
+      signature = rawSignature;
     }
 
     _validatePayload(type, payload);
@@ -198,7 +215,7 @@ class AgentRecord {
         'type': type,
         'createdAt': createdAt,
         'payload': payload,
-        'signature': signature,
+        if (signature != null) 'signature': signature,
       };
 
   static void _validatePayload(String type, Map<String, dynamic> p) {

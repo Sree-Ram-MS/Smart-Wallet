@@ -246,4 +246,45 @@ void main() {
       expect(result, isEmpty);
     });
   });
+
+  group('protocol v2 unsigned records', () {
+    const key = 'swk_example_key_do_not_use';
+    Map<String, dynamic> unsignedDebt() => {
+          'id': 'u1',
+          'type': 'debt_credit',
+          'createdAt': '2027-01-02T04:30:00.000Z',
+          'payload': {
+            'direction': 'lent',
+            'personName': 'Nidal SJ',
+            'amount': 200,
+            'startDate': '2027-01-01T00:00:00.000',
+          },
+        };
+
+    test('parses unsigned record and verify accepts it', () {
+      final record = AgentRecord.parse(unsignedDebt());
+      expect(record.signature, isNull);
+      expect(AgentInboxProtocol.verifyRecord(key, record), isTrue);
+      expect(record.toJson().containsKey('signature'), isFalse);
+    });
+
+    test('null/empty signature counts as unsigned', () {
+      for (final sig in [null, '']) {
+        final record = AgentRecord.parse({...unsignedDebt(), 'signature': sig});
+        expect(record.signature, isNull);
+        expect(AgentInboxProtocol.verifyRecord(key, record), isTrue);
+      }
+    });
+
+    test('bad present signature is rejected by verify', () {
+      final record = AgentRecord.parse(
+        {...unsignedDebt(), 'signature': 'a' * 64},
+      );
+      expect(AgentInboxProtocol.verifyRecord(key, record), isFalse);
+    });
+
+    test('version is 2', () {
+      expect(AgentInboxProtocol.version, 2);
+    });
+  });
 }
