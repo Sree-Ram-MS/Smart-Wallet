@@ -60,19 +60,19 @@ class AgentInboxSyncResult {
 /// The app creates two files in the user's Google Drive with the
 /// `drive.file` scope, so the app can always find and update its own files:
 ///
-/// - `smartwallet_agent_inbox.json` — queue of HMAC-signed records written
-///   by the agent through the user's connected Drive access.
+/// - `smartwallet_agent_inbox.json` — queue of records written by the
+///   agent through the user's connected Drive access.
 /// - `smartwallet_agent_snapshot.json` — latest database snapshot, so the
 ///   agent can read current accounts/categories/balances before writing.
 ///
-/// Threat model: the Drive account's own security is the primary boundary —
-/// anyone who can write to the user's Drive could write to the inbox file.
-/// The API key adds a second check: records must carry a valid HMAC
-/// signature made with the key shown once in Settings, so a stray or
-/// unauthorised Drive writer who does not know the key cannot inject
-/// records. The raw key is kept in the local Hive settings box (needed to
-/// verify HMACs); only its SHA-256 hash is stored in the inbox file. See
-/// AGENT_INBOX.md.
+/// Threat model (protocol v2): Drive write access IS the authorization
+/// boundary — only the owner's Google account (and an agent the owner has
+/// connected to that Drive) can write the inbox file, so unsigned records
+/// are accepted. The pairing key identifies the pairing (`keyHash` in the
+/// inbox); it is not a signing secret. A record that does carry a
+/// signature must verify against the key or it is rejected. The raw key
+/// is kept in the local Hive settings box; only its SHA-256 hash is stored
+/// in the inbox file. See AGENT_INBOX.md.
 class AgentInboxService {
   static const String _keySetting = 'agent_inbox_api_key';
   static const String _ownerSetting = 'agent_inbox_owner_email';
@@ -115,8 +115,8 @@ class AgentInboxService {
   /// files, and returns the raw key so the UI can show it exactly once.
   ///
   /// Used for both first connect and regenerate: regenerating replaces the
-  /// key and the inbox `keyHash`, so records signed with the old key stop
-  /// verifying.
+  /// pairing key and the inbox `keyHash`; records signed with the old key
+  /// stop verifying (unsigned records are unaffected).
   static Future<String> connectAndGenerateKey() async {
     final api = await _driveApi(interactive: true);
     final email = _ownerEmail();

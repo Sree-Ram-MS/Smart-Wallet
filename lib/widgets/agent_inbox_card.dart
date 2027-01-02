@@ -64,9 +64,8 @@ class _AgentInboxCardState extends ConsumerState<AgentInboxCard> {
       final confirmed = await _confirm(
         title: 'Regenerate API key?',
         body:
-            'The old key stops working immediately. Records signed with it '
-            'will no longer be accepted, and you will need to give Muse '
-            'the new key.',
+            'The old pairing key stops working immediately. Records '
+            'signed with it will no longer be accepted.',
         confirmLabel: 'Regenerate',
       );
       if (!confirmed) return;
@@ -138,9 +137,9 @@ class _AgentInboxCardState extends ConsumerState<AgentInboxCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Give this key to Muse so it can add signed records to your '
-              'wallet. It is shown only once — if you lose it, regenerate '
-              'a new one.',
+              'This key identifies your Muse pairing. It is shown only '
+              'once — if you lose it, regenerate a new one. Records are '
+              'authorized by write access to your Google Drive inbox.',
             ),
             const SizedBox(height: 14),
             Container(
@@ -242,9 +241,9 @@ class _AgentInboxCardState extends ConsumerState<AgentInboxCard> {
             const SizedBox(height: 8),
             Text(
               'Let Muse add debts, transactions, and planned payments for '
-              'you. Records arrive as signed entries in a Google Drive '
-              'inbox file and are imported when the app opens or when you '
-              'sync.',
+              'you. Records arrive in a Google Drive inbox file (only '
+              'your Google account can write it) and are imported when '
+              'the app opens or when you sync.',
               style: TextStyle(fontSize: 12, color: secondary, height: 1.35),
             ),
             const SizedBox(height: 14),
